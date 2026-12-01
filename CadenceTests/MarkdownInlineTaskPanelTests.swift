@@ -476,7 +476,13 @@ struct CadenceTaskInlinePanelSeriesScopeTests {
         later.recurrenceRule = .weekly
         later.recurrenceSeriesIDRaw = successor.recurrenceSeriesID.uuidString
         later.recurrenceOccurrenceIndex = successor.recurrenceOccurrenceIndex + 1
-        later.scheduledDate = "2026-12-01"
+        // Dated after the successor, whatever day the run lands on: the successor of a lapsed
+        // daily is seeded from TODAY, so the hard-coded "2026-12-01" this line used to carry fell
+        // before it on every run from that date and the member was rightly excluded (T-20140).
+        let successorDay = try #require(DateFormatters.date(from: successor.scheduledDate),
+                                        "the successor was seeded no do date")
+        let laterDay = try #require(Calendar.current.date(byAdding: .day, value: 7, to: successorDay))
+        later.scheduledDate = DateFormatters.dateKey(from: laterDay)
         #expect(CadenceTaskRecurrenceWorkflowSupport.recurrenceEditOffersScopeChoice(for: successor, allTasks: all + [later]))
 
         // A plain task never is.
