@@ -560,7 +560,7 @@ struct TodayTasksWidgetView: View {
 
     private func emptyState(alignment: HorizontalAlignment) -> some View {
         CadenceWidgetStateCard(
-            title: CadenceTodayWidgetCopy.emptyTitle,
+            title: entry.snapshot.emptyTitle,
             message: alignment == .leading ? CadenceTodayWidgetCopy.emptyMessage : nil,
             actionLabel: "Open Today",
             actionURL: entry.snapshot.todayURL,

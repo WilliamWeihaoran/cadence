@@ -137,6 +137,20 @@ nonisolated struct CadenceTodayWidgetSnapshot: Hashable {
     let scheduledTodayCount: Int
     let tasks: [CadenceTodayWidgetTask]
     var suppressionExpiresAt: Date? = nil
+    /// How many tasks the app's Today lists under "Completed Today" for `dateKey`
+    /// (`AppTask.isSettled(in:)`), plus any row this tile is still holding back as just ticked
+    /// ([[T-18877]]). Additive and defaulted: the snapshot is built per timeline entry and never
+    /// persisted, and a caller that does not supply it reads 0 -- the old "Nothing planned today".
+    var completedTodayCount: Int = 0
+
+    /// **The empty tile's title, by whether the day was finished or never started ([[T-18877]]).**
+    /// The tile said "Nothing planned today" over a day whose every planned task had been ticked,
+    /// while the app's Today listed them under "Completed Today" and its summary read "N done".
+    /// Owner-rule decision (keeper `keeper2320`): a day with nothing open and something settled
+    /// says `allDoneTitle`; an untouched day keeps `emptyTitle`.
+    var emptyTitle: String {
+        completedTodayCount > 0 ? CadenceTodayWidgetCopy.allDoneTitle : CadenceTodayWidgetCopy.emptyTitle
+    }
 
     /// The extra-large widget's footer count -- `footerBar` is reached only from
     /// `extraLargeLayout`. **T-4980:** the view typed `"\(totalCount) tasks in view"` and so said
@@ -225,6 +239,10 @@ nonisolated enum CadenceWidgetCountWords {
 /// they sit here where a test can read the values.
 nonisolated enum CadenceTodayWidgetCopy {
     static let emptyTitle = "Nothing planned today"
+    /// The same empty tile once today's work is finished ([[T-18877]]): nothing open, and at least
+    /// one task the app's Today lists under "Completed Today". "done" and "today" are the app's own
+    /// words for that state -- its summary line's "N done" and its "Completed Today" heading.
+    static let allDoneTitle = "All done today"
     /// Drawn at `systemSmall` only, under `emptyTitle` (the centred card on larger tiles drops it).
     static let emptyMessage = "Your day is clear right now."
     /// The large tile's second card, under the top task ([[T-17790]]: it read "Actionable queue").
@@ -351,10 +369,14 @@ nonisolated enum CadenceTodayWidgetSupport {
         probe: CadenceWidgetGenerationProbe? = nil
     ) throws -> [(date: Date, snapshot: CadenceTodayWidgetSnapshot)] {
         let tasks = try modelContext.fetch(datedOpenTaskFetchDescriptor())
+        let settledTasks = try settledTasks(modelContext: modelContext, sinceDayOf: CadenceWidgetDateSupport.dateKey(from: now))
+        // `rows` stays the population Today ranks ([[T-1366]]); the settled candidates are a
+        // day's handful and are not ranked.
         probe?.finished(.fetch, rows: tasks.count)
         let expirations = CadenceWidgetRefreshCenter.taskCompletionExpirations()
         let built = daySnapshots(
             from: tasks,
+            settledTasks: settledTasks,
             limit: limit,
             now: now,
             suppressionExpirations: expirations
@@ -367,6 +389,7 @@ nonisolated enum CadenceTodayWidgetSupport {
     /// key of the day that entry draws, in `calendar`.
     nonisolated static func daySnapshots(
         from tasks: [AppTask],
+        settledTasks: [AppTask] = [],
         limit: Int = 3,
         now: Date,
         calendar: Calendar = .current,
@@ -375,7 +398,9 @@ nonisolated enum CadenceTodayWidgetSupport {
         CadenceWidgetDayTurnTimeline.entries(now: now, calendar: calendar) { day in
             snapshot(
                 from: tasks,
+                settledTasks: settledTasks,
                 todayKey: CadenceWidgetDateSupport.dateKey(from: day, calendar: calendar),
+                calendar: calendar,
                 limit: limit,
                 suppressedTaskIDs: Set(suppressionExpirations.keys),
                 suppressionExpirations: suppressionExpirations
@@ -396,10 +421,14 @@ nonisolated enum CadenceTodayWidgetSupport {
         probe: CadenceWidgetGenerationProbe? = nil
     ) throws -> CadenceTodayWidgetSnapshot {
         let tasks = try modelContext.fetch(datedOpenTaskFetchDescriptor())
+        let settledTasks = try settledTasks(modelContext: modelContext, sinceDayOf: todayKey)
+        // `rows` stays the population Today ranks ([[T-1366]]); the settled candidates are a
+        // day's handful and are not ranked.
         probe?.finished(.fetch, rows: tasks.count)
         let expirations = CadenceWidgetRefreshCenter.taskCompletionExpirations()
         let built = snapshot(
             from: tasks,
+            settledTasks: settledTasks,
             todayKey: todayKey,
             limit: limit,
             suppressedTaskIDs: Set(expirations.keys),
@@ -409,9 +438,14 @@ nonisolated enum CadenceTodayWidgetSupport {
         return built
     }
 
+    /// `settledTasks` are candidates for the day's "Completed Today" count -- any superset will do
+    /// (`settledTaskFetchDescriptor(since:)`'s rows), since each is kept only by
+    /// `AppTask.isSettled(in:)` for `todayKey`'s day, the predicate the app's Today lists by.
     nonisolated static func snapshot(
         from tasks: [AppTask],
+        settledTasks: [AppTask] = [],
         todayKey: String,
+        calendar: Calendar = .current,
         limit: Int = 3,
         suppressedTaskIDs: Set<UUID> = [],
         suppressionExpirations: [UUID: Date] = [:]
@@ -422,12 +456,22 @@ nonisolated enum CadenceTodayWidgetSupport {
         var visibleTasks: [CadenceTodayWidgetTask] = []
         visibleTasks.reserveCapacity(visibleLimit)
         var suppressionExpiresAt: Date?
+        var completedTodayIDs = Set<UUID>()
+        if let dayRange = AppTask.calendarDayRange(for: todayKey, calendar: calendar) {
+            for task in settledTasks where task.isSettled(in: dayRange) {
+                completedTodayIDs.insert(task.id)
+            }
+        }
 
         for task in todayTasks(from: tasks, todayKey: todayKey) {
             if suppressedTaskIDs.contains(task.id) {
                 if let expiration = suppressionExpirations[task.id] {
                     suppressionExpiresAt = min(suppressionExpiresAt ?? expiration, expiration)
                 }
+                // A row the tile is hiding because it was just ticked here is today's finished
+                // work whose save the store has not shown yet -- the tile must not call that day
+                // untouched for the 90 seconds it hides it.
+                completedTodayIDs.insert(task.id)
                 continue
             }
             totalCount += 1
@@ -452,7 +496,8 @@ nonisolated enum CadenceTodayWidgetSupport {
             dueTodayCount: counts.dueToday,
             scheduledTodayCount: counts.planned,
             tasks: visibleTasks,
-            suppressionExpiresAt: suppressionExpiresAt
+            suppressionExpiresAt: suppressionExpiresAt,
+            completedTodayCount: completedTodayIDs.count
         )
     }
 
@@ -654,6 +699,28 @@ nonisolated enum CadenceTodayWidgetSupport {
         }
 
         return FetchDescriptor<AppTask>(predicate: predicate)
+    }
+
+    /// **Work settled at or after the start of `dateKey`'s day** -- the candidates for the day's
+    /// "Completed Today" count ([[T-18877]]), and only those, so the widget never materialises the
+    /// user's whole logbook. A superset of the day by design: no upper bound, so one fetch serves
+    /// both entries of `daySnapshots`, and `AppTask.isSettled(in:)` decides membership in memory
+    /// (it also tests the archive wind-down, which a store query cannot).
+    nonisolated static func settledTaskFetchDescriptor(since start: Date) -> FetchDescriptor<AppTask> {
+        let doneStatus = TaskStatus.done.rawValue
+        let cancelledStatus = TaskStatus.cancelled.rawValue
+
+        let predicate = #Predicate<AppTask> { task in
+            (task.statusRaw == doneStatus || task.statusRaw == cancelledStatus) &&
+            (task.completedAt.flatMap { $0 >= start } ?? false)
+        }
+
+        return FetchDescriptor<AppTask>(predicate: predicate)
+    }
+
+    private nonisolated static func settledTasks(modelContext: ModelContext, sinceDayOf dateKey: String) throws -> [AppTask] {
+        guard let dayRange = AppTask.calendarDayRange(for: dateKey) else { return [] }
+        return try modelContext.fetch(settledTaskFetchDescriptor(since: dayRange.lowerBound))
     }
 
     private nonisolated static func currentTodayKey() -> String {

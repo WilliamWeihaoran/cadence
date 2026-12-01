@@ -8,7 +8,7 @@ import Foundation
     var desc: String = ""
     var statusRaw: String = "active"
 
-    var status: AreaStatus {
+    nonisolated var status: AreaStatus {
         get { AreaStatus(rawValue: statusRaw) ?? .active }
         set { statusRaw = newValue.rawValue }
     }
@@ -64,7 +64,7 @@ import Foundation
     }
 
     var isDone: Bool { status == .done }
-    var isArchived: Bool { status == .archived }
+    nonisolated var isArchived: Bool { status == .archived }
     var isActive: Bool { status == .active }
 
     /// The **unarchived** section names, as a plain list.
@@ -110,7 +110,7 @@ import Foundation
         }
     }
 
-    var sectionConfigs: [TaskSectionConfig] {
+    nonisolated var sectionConfigs: [TaskSectionConfig] {
         // Element by element, because this getter's fallback is destructive: `sectionNamesRaw`
         // keeps names only, and the setter below rewrites `sectionConfigsRaw` from whatever it is
         // handed — so one unreadable column used to cost every column its colour, due date and
@@ -145,7 +145,7 @@ import Foundation
     /// pre-normalisation array against the stored one, so a write differing only in a field this
     /// function discards — `isCompleted` and `isArchived` on Default — passed the guard and
     /// re-serialised `sectionConfigsRaw` to a byte-identical string every time it was attempted.
-    func normalizedSectionConfigs(_ configs: [TaskSectionConfig]) -> [TaskSectionConfig] {
+    nonisolated func normalizedSectionConfigs(_ configs: [TaskSectionConfig]) -> [TaskSectionConfig] {
         var seen = Set<String>()
         var cleaned: [TaskSectionConfig] = []
         for config in configs {

@@ -53,22 +53,22 @@ enum CadenceTaskQuerySupport {
     static func completedTodayTasks(from tasks: [AppTask], todayKey: String) -> [AppTask] {
         // Built once, not once per candidate: `DateFormatters.dateKey(from:)` was being called for
         // every completed task the user has ever created, on every rebuild.
-        let todayRange = calendarDayRange(for: todayKey)
-        return tasks
-            .filter { task in
-                guard isFinishedTask(task), let completedAt = task.completedAt else { return false }
-                let settledToday: Bool
-                if let todayRange {
-                    settledToday = todayRange.contains(completedAt)
-                } else {
-                    // Unreachable in practice (`todayKey` is produced by the same formatter);
-                    // keep the per-task comparison as the safety net.
-                    settledToday = DateFormatters.dateKey(from: completedAt) == todayKey
+        //
+        // **The per-task test is `AppTask.isSettled(in:)` ([[T-18877]])**, in `Models/`, so the
+        // Today widget -- which cannot compile this file -- tells a finished day from an untouched
+        // one by this same rule. Do not re-inline it.
+        guard let todayRange = calendarDayRange(for: todayKey) else {
+            // Unreachable in practice (`todayKey` is produced by the same formatter); keep the
+            // per-task comparison as the safety net.
+            return tasks
+                .filter { task in
+                    guard isFinishedTask(task), let completedAt = task.completedAt else { return false }
+                    return DateFormatters.dateKey(from: completedAt) == todayKey && !task.isWindDownCancellation
                 }
-                // Tested after the day, so the container reads (a JSON decode for a column) are
-                // paid only by the handful of rows settled today.
-                return settledToday && !isWindDownCancellation(task)
-            }
+                .taskCompletionSorted()
+        }
+        return tasks
+            .filter { $0.isSettled(in: todayRange) }
             .taskCompletionSorted()
     }
 
@@ -87,12 +87,7 @@ enum CadenceTaskQuerySupport {
     /// task (Complete List / Complete Column included), are untouched; the list's own Completed
     /// tab still lists the archived rows, and unarchiving the list brings them back.
     static func isWindDownCancellation(_ task: AppTask) -> Bool {
-        guard task.isCancelled else { return false }
-        if task.project?.isArchived == true || task.project?.area?.isArchived == true { return true }
-        if task.area?.isArchived == true { return true }
-        let columns = task.project?.sectionConfigs ?? task.area?.sectionConfigs ?? []
-        let column = task.resolvedSectionName
-        return columns.contains { $0.isArchived && $0.name.caseInsensitiveCompare(column) == .orderedSame }
+        task.isWindDownCancellation
     }
 
     /// The half-open span of instants belonging to the calendar day `dateKey` names, or `nil` if it
@@ -103,10 +98,7 @@ enum CadenceTaskQuerySupport {
     /// `startOfDay` on **both** ends rather than `dayStart + 1 day`, so a DST day whose midnight
     /// does not exist still ends on tomorrow's real first instant.
     static func calendarDayRange(for dateKey: String, calendar: Calendar = .current) -> Range<Date>? {
-        guard let parsed = DateFormatters.date(from: dateKey) else { return nil }
-        let dayStart = calendar.startOfDay(for: parsed)
-        guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
-        return dayStart..<calendar.startOfDay(for: nextDay)
+        AppTask.calendarDayRange(for: dateKey, calendar: calendar)
     }
 
     /// **Today has one grouping axis: the list.** `todayGroups` used to sit here, wrapping this

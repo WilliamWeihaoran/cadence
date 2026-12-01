@@ -487,8 +487,11 @@ struct CadenceCodexWidgetFollowupTests {
         let read = CadenceSourceScan.strippedSourceReader()
         let today = try read("CadenceWidgets/TodayTasksWidgetView.swift")
         #expect(!today.localizedCaseInsensitiveContains("hot path"), "the Today widget types \"hot path\" again")
-        // Six, not five: [[T-18046]] put `upNextTitle` over the extra-large tile's first column too.
-        #expect(CadenceSourceScan.matchCount("CadenceTodayWidgetCopy\\.(emptyTitle|emptyMessage|queueSubtitle|upNextTitle|emptyColumnMessage)", in: today) == 6)
+        // Six: [[T-18046]] put `upNextTitle` over the extra-large tile's first column too. Five
+        // through the copy enum since [[T-18877]]: the empty card's title is the snapshot's
+        // `emptyTitle`, which picks `CadenceTodayWidgetCopy.emptyTitle` or `.allDoneTitle`.
+        #expect(CadenceSourceScan.matchCount("CadenceTodayWidgetCopy\\.(emptyTitle|emptyMessage|queueSubtitle|upNextTitle|emptyColumnMessage)", in: today) == 5)
+        #expect(CadenceSourceScan.matchCount("entry\\.snapshot\\.emptyTitle", in: today) == 1)
         for retired in ["\"Actionable queue\"", "\"No more tasks in this lane.\""] {
             #expect(!today.contains(retired), "the Today widget types \(retired) again")
         }

@@ -482,7 +482,7 @@ nonisolated enum CadenceTodayStanding: Int, CaseIterable, Hashable {
         return names + [current]
     }
 
-    var resolvedSectionName: String {
+    nonisolated var resolvedSectionName: String {
         let trimmed = sectionName.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? TaskSectionDefaults.defaultName : trimmed
     }
@@ -566,6 +566,48 @@ nonisolated enum CadenceTodayStanding: Int, CaseIterable, Hashable {
     /// `TasksPanel` compare; both now come through here.
     nonisolated func todayRank(todayKey: String) -> Int {
         todayStanding(todayKey: todayKey)?.rawValue ?? CadenceTodayStanding.notTodayRank
+    }
+
+    /// **Today's "Completed Today" membership**, on every surface that draws the day's finished work
+    /// ([[T-18877]]): settled (done or cancelled) at an instant inside `dayRange`, and not an
+    /// archive's wind-down cancellation. `CadenceTaskQuerySupport.completedTodayTasks` carries the
+    /// account of each clause (T-229, T-147, [[T-18610]]); it lives here, in `Models/`, for T-353's
+    /// reason -- the Today widget compiles `Models/` and not `Shared/`, and it has to tell a
+    /// finished day from an untouched one by the same rule the app's Today lists.
+    nonisolated func isSettled(in dayRange: Range<Date>) -> Bool {
+        guard statusRaw == TaskStatus.done.rawValue || statusRaw == TaskStatus.cancelled.rawValue,
+              let completedAt,
+              dayRange.contains(completedAt) else { return false }
+        // Tested after the day, so the container reads (a JSON decode for a column) are paid only
+        // by the handful of rows settled today.
+        return !isWindDownCancellation
+    }
+
+    /// **A cancellation an archive produced is not the day's work ([[T-18610]]).** Archiving a list
+    /// or a kanban column cancels everything left in it and stamps `completedAt = now`. A
+    /// CANCELLED task whose list is archived -- its project, the area that project sits in, or its
+    /// own area -- or whose column is archived on the board that draws it (a task holding both
+    /// edges is the project's card, [[T-15431]]). `CadenceTaskQuerySupport.isWindDownCancellation`
+    /// carries the full account and forwards here.
+    nonisolated var isWindDownCancellation: Bool {
+        guard statusRaw == TaskStatus.cancelled.rawValue else { return false }
+        if project?.isArchived == true || project?.area?.isArchived == true { return true }
+        if area?.isArchived == true { return true }
+        let columns = project?.sectionConfigs ?? area?.sectionConfigs ?? []
+        let column = resolvedSectionName
+        return columns.contains { $0.isArchived && $0.name.caseInsensitiveCompare(column) == .orderedSame }
+    }
+
+    /// The half-open span of instants belonging to the calendar day `dateKey` names, or `nil` if it
+    /// does not parse. `CadenceTaskQuerySupport.calendarDayRange` forwards here.
+    ///
+    /// `startOfDay` on **both** ends rather than `dayStart + 1 day`, so a DST day whose midnight
+    /// does not exist still ends on tomorrow's real first instant.
+    nonisolated static func calendarDayRange(for dateKey: String, calendar: Calendar = .current) -> Range<Date>? {
+        guard let parsed = DateFormatters.date(from: dateKey) else { return nil }
+        let dayStart = calendar.startOfDay(for: parsed)
+        guard let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+        return dayStart..<calendar.startOfDay(for: nextDay)
     }
 
     var hidesEmptyDueDateInList: Bool {

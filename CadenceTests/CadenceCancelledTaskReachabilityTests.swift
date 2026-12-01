@@ -979,9 +979,11 @@ struct CadenceCancelledTaskReachabilityTests {
                 // `CadenceWidgets` compiles that folder and not `Shared/`. The count going *down*
                 // here is the shared rule arriving, not a filter losing its guard —
                 // `TodayScopeParityTests` pins that finished and cancelled work stays off Today.
-                // The third is `isWindDownCancellation`'s guard ([[T-18610]]): not a settled guard
-                // but the one question a cancellation alone answers -- did an archive produce it.
-                "Cadence/Shared/CadenceTaskQuerySupport.swift": 3,
+                // `isWindDownCancellation`'s guard ([[T-18610]]) was the third until [[T-18877]]:
+                // it moved to `AppTask.isWindDownCancellation` in `Models/` with the rest of
+                // Completed Today's membership, so the Today widget reads the same rule, and this
+                // file's spelling forwards there.
+                "Cadence/Shared/CadenceTaskQuerySupport.swift": 2,
                 // openTasks, isFinishedTask, isOpenTask. `inboxTasks` is no longer one of them.
                 "Cadence/Shared/CadenceTaskQuerySharedSupport.swift": 3
             ]
