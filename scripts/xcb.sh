@@ -24,6 +24,8 @@
 # `-project Cadence.xcodeproj` is supplied for you; pass `-scheme` and `-destination` yourself.
 # It is the project of the tree THIS FILE lives in, so run a tree's own copy from inside it: a run
 # from inside any other tree exits 16 WRONG-TREE unless CADENCE_ALLOW_OTHER_TREE=1 (T-7500).
+# Never wrap `test` in an outer `test-host-lock.sh acquire <id>`: it exits 17 SELF-HELD-LEASE
+# rather than queue behind your own hold (T-20101). One lease across many runs is `raw test`.
 #
 # It exists because two hazards in this repository produce no diagnostic of their own, so both
 # get misread as broken code (docs/TODO.md T-86 and T-117).
@@ -2330,6 +2332,7 @@ dd_in_use_refusal() {
 # App-Sandboxed test host, which cannot run `/usr/bin/git` (T-719), still gets an answer for a tree.
 # CADENCE_ALLOW_OTHER_TREE=1 is the deliberate opt-in, and the run then says which tree it built.
 WRONG_TREE_EXIT=16
+SELF_HELD_LEASE_EXIT=17   # T-20101; the refusal is at the test-host lock block
 tree_of_dir() {
   local d="${1:A}" top
   while :; do
@@ -5356,9 +5359,10 @@ selftest_only_testing() {
     $( [[ $dl_rc == 0 && "$dl_out" == *"tree changed while waiting for the test-host lock (T-3060): ${dl_sha} clean -> ${dl_sha} "* \
          && "$dl_out" != *"tree changed during this run"* ]] && print 1 || print 0 ) "exit $dl_rc: $dl_out"
   dl_run behind ""
+  # `status` first: the T-20101 self-held-lease check asks who holds the lock before `acquire`.
   check "a checkout that fell behind HEAD during the wait is REFUSED with the lock held: exit 7, nothing built, lock given back" \
     $( [[ $dl_rc == 7 && "$dl_out" == *"fell behind HEAD while this run waited for the test-host lock"* \
-         && "$dl_calls" == $'acquire\nrelease' ]] && print 1 || print 0 ) "exit $dl_rc, calls: $dl_calls | $dl_out"
+         && "$dl_calls" == $'status\nacquire\nrelease' ]] && print 1 || print 0 ) "exit $dl_rc, calls: $dl_calls | $dl_out"
   dl_run "" 1
   check "a tree edited mid-run says 'tree changed during this run' and records no last-green" \
     $( [[ $dl_rc == 0 && "$dl_out" == *"tree changed during this run (T-3060): ${dl_sha} clean -> ${dl_sha} "* \
@@ -5522,6 +5526,62 @@ selftest_only_testing() {
   xs_run "" "" ""
   check "an xcode-select with no answer falls back to /Applications/Xcode.app" \
     $( [[ "$xs_out" == "$xs_default" ]] && print 1 || print 0 ) "got '$xs_out'"
+
+  say ""
+  say " 20. a lease the caller already holds under <id> is refused, not queued behind (T-20101)"
+  # A real `xcb.sh <id> test` against a stub lock whose `status` reports the holder the case names
+  # and whose every call is recorded. The holder pid is either THIS selftest's shell -- an ancestor
+  # of the xcb child, the measured shape -- or a live `sleep` that is not. The stub `acquire`
+  # returns at once, so a case that falls through runs the fake xcodebuild to a green result.
+  local sh_out="" sh_rc=0 sh_calls="" sh_other_pid
+  mkdir -p "$ws/sh/root/scripts" "$ws/sh/tmp"
+  cp -- "$here" "$ws/sh/root/scripts/xcb.sh"
+  print -rl -- '#!/bin/zsh' \
+    'print -r -- "$1" >> "$FAKE_LOCK_CALLS"' \
+    'if [[ "$1" == status ]]; then' \
+    '  if [[ -n "$FAKE_HOLDER_ID" ]]; then print -r -- "locked by $FAKE_HOLDER_ID / pid $FAKE_HOLDER_PID (held) for 30s"' \
+    '  else print -r -- free; fi' \
+    '  print -r -- "queue: empty"' \
+    'fi' \
+    'exit 0' > "$ws/sh/root/scripts/test-host-lock.sh"
+  print -rl -- '#!/bin/zsh' \
+    'print -r -- built >> "$FAKE_LOCK_CALLS"' \
+    'print -r -- "Command line invocation:"' \
+    'print -r -- "✔ Test aProbe() passed after 0.001 seconds."' \
+    'print -r -- "** TEST SUCCEEDED **"' > "$ws/sh/xcodebuild"
+  chmod +x "$ws/sh/root/scripts/test-host-lock.sh" "$ws/sh/xcodebuild"
+  sleep 120 & sh_other_pid=$!
+  sh_run() {  # $1 = holder id ('' = free), $2 = holder pid
+    : > "$ws/sh/calls"
+    XCODEBUILD="$ws/sh/xcodebuild" TMPDIR="$ws/sh/tmp/" CADENCE_STALL_POLL=1 CADENCE_SKIP_IOS_LEG=1 \
+      FAKE_LOCK_CALLS="$ws/sh/calls" FAKE_HOLDER_ID="$1" FAKE_HOLDER_PID="$2" \
+      CADENCE_ALLOW_LOCKED_SCREEN_UI_RUN=1 CADENCE_ALLOW_WARNINGS= \
+      zsh "$ws/sh/root/scripts/xcb.sh" shprobe test -scheme Cadence -destination 'platform=macOS' \
+      -only-testing:CadenceTests -derivedDataPath "$ws/sh/tmp/cadence-dd-shprobe" >"$ws/sh/out" 2>&1
+    sh_rc=$?
+    sh_out="$(cat "$ws/sh/out" 2>/dev/null)"; sh_calls="$(cat "$ws/sh/calls" 2>/dev/null)"
+  }
+  sh_run shprobe $$
+  check "a lock held as '<id>' by an ANCESTOR is REFUSED: exit $SELF_HELD_LEASE_EXIT SELF-HELD-LEASE, no acquire, nothing built" \
+    $( [[ $sh_rc == $SELF_HELD_LEASE_EXIT && "$sh_out" == *"REFUSING -- SELF-HELD-LEASE (T-20101)"* \
+         && "$sh_out" == *"held by 'shprobe' (pid $$)"* && "$sh_calls" != *acquire* && "$sh_calls" != *built* \
+         && "$sh_calls" != *release* ]] && print 1 || print 0 ) "exit $sh_rc, calls: $sh_calls | $sh_out"
+  check "...and it names both ways out: drop the outer acquire, or \`raw test\`" \
+    $( [[ "$sh_out" == *"drop the outer \`test-host-lock.sh acquire\`"* && "$sh_out" == *"./scripts/xcb.sh shprobe raw test"* ]] \
+         && print 1 || print 0 ) "$sh_out"
+  sh_run shprobe "$sh_other_pid"
+  check "CONTROL: the same id held by a live NON-ancestor queues as before (acquire, run, release)" \
+    $( [[ $sh_rc == 0 && "$sh_out" != *SELF-HELD-LEASE* && "$sh_calls" == *acquire*built*release* ]] \
+         && print 1 || print 0 ) "exit $sh_rc, calls: $sh_calls | $sh_out"
+  sh_run xcb-shprobe $$
+  check "CONTROL: an ancestor holding a DIFFERENT id ('xcb-<id>') queues as before" \
+    $( [[ $sh_rc == 0 && "$sh_out" != *SELF-HELD-LEASE* && "$sh_calls" == *acquire*built*release* ]] \
+         && print 1 || print 0 ) "exit $sh_rc, calls: $sh_calls | $sh_out"
+  sh_run "" ""
+  check "CONTROL: a free lock is acquired as before" \
+    $( [[ $sh_rc == 0 && "$sh_out" != *SELF-HELD-LEASE* && "$sh_calls" == *acquire*built*release* ]] \
+         && print 1 || print 0 ) "exit $sh_rc, calls: $sh_calls | $sh_out"
+  kill "$sh_other_pid" 2>/dev/null; wait "$sh_other_pid" 2>/dev/null
 
   cd -- "$selftest_cwd" 2>/dev/null
   rm -rf "$ws"
@@ -6120,10 +6180,50 @@ fi
 # that could reach a host still queues. It is NOT the `raw` escape hatch: `raw` skips the lock on
 # the caller's word, this skips it on a reading of the selection, and a run that skips it here is
 # still a run the zero-test, warning and suite guards all gate.
+#
+# SELF-HELD-LEASE (T-20101): a caller that already holds the lock under the bare `<id>` and then
+# runs `xcb.sh <id> test` from the same process tree queues `xcb-<id>` FIFO behind its own hold,
+# which it will not release until this run returns -- measured 1435 s at position 1 with zero test
+# hosts and no run. This REFUSES that shape instead of hanging; it does NOT pass through on the
+# caller's lease. A pass-through would let every xcb child of one holder skip the lock (two
+# backgrounded `xcb.sh <id> test`s under one outer acquire would start two hosts on one app-group
+# container, T-236), and it would hand the lease's lifetime to a process this run does not own.
+# The refusal changes no lock state and fires only when the holder id is exactly `<id>` AND the
+# holder pid is a live ancestor of this process; a same-id holder in another session, a different
+# id, or a process list it cannot read all fall through to the ordinary FIFO acquire below.
+# SELF_HELD_LEASE_EXIT (17) is defined beside WRONG_TREE_EXIT: the selftest dispatch runs before here.
+self_held_lease_pid() {  # $1 = the bare id; prints the holder pid when it is an ancestor of $$
+  local st first rest hid hpid p n=0
+  st="$("$ROOT_DIR/scripts/test-host-lock.sh" status 2>/dev/null)"
+  first="${${(f)st}[1]:-}"
+  [[ "$first" == "locked by "* ]] || return 1
+  rest="${first#locked by }"
+  hid="${rest% / pid *}"
+  hpid="${${rest##* / pid }%% *}"
+  [[ "$hid" == "$1" && "$hpid" == <2-> ]] || return 1
+  p=$$
+  while (( n++ < 64 )); do
+    p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+    [[ "$p" == <2-> ]] || return 1
+    [[ "$p" == "$hpid" ]] && { print -r -- "$hpid"; return 0 }
+  done
+  return 1
+}
+
 LOCK_HELD=0
 if [[ "$ACTION" == "test" ]] && ! selection_launches_an_app "${only_testing[@]}"; then
   say "  test-host lock: not taken -- this selection launches no app (T-1933)."
 elif [[ "$ACTION" == "test" ]]; then
+  if SELF_HELD_PID="$(self_held_lease_pid "$ID")"; then
+    say ""
+    say "!! REFUSING -- SELF-HELD-LEASE (T-20101): the test-host lock is held by '$ID' (pid $SELF_HELD_PID),"
+    say "   which is an ancestor of this run. \`xcb.sh $ID test\` takes its own lease as 'xcb-$ID' and would"
+    say "   queue behind yours forever: you release only when this returns. Nothing was built and no"
+    say "   lock state was changed. Do ONE of:"
+    say "     - drop the outer \`test-host-lock.sh acquire\` and run \`./scripts/xcb.sh $ID test ...\` alone; or"
+    say "     - keep your lease and run \`./scripts/xcb.sh $ID raw test ...\` (raw skips xcb's own lock)."
+    exit $SELF_HELD_LEASE_EXIT
+  fi
   "$ROOT_DIR/scripts/test-host-lock.sh" acquire "${CADENCE_LOCK_TIMEOUT:-5400}" "xcb-$ID" || exit 1
   trap "\"$ROOT_DIR/scripts/test-host-lock.sh\" release 'xcb-$ID'" EXIT INT TERM
   LOCK_HELD=1

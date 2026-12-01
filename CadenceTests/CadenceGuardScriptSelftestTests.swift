@@ -867,6 +867,11 @@ struct CadenceGuardScriptSelftestTests {
         "EXPORT-NO-ARCHIVE",
         "EXPORT-NO-OPTIONS",
         "EXPORT-FLAG-REFUSED",
+        // T-20101: `xcb.sh <id> test` under an outer `test-host-lock.sh acquire <id>` from the same
+        // process tree queued `xcb-<id>` behind its own caller's hold for 1435 s. It now refuses
+        // (exit 17) instead of hanging; section 20 induces it and keeps a non-ancestor holder, a
+        // different id and a free lock as CONTROLS that still acquire.
+        "SELF-HELD-LEASE",
     ]
 
     /// T-7661. Which `xcodebuild` `scripts/xcb.sh` runs when the caller names none. It used to be
