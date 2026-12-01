@@ -26,16 +26,21 @@ nonisolated enum CadenceCalendarEventSearchSupport {
     /// [[T-16942]]: the title the row draws ("Untitled Event" for a blank one), as `rankingFields`
     /// already scores -- the raw title let a blank event's notes stand in as its title, and
     /// `untitled` did not find the row that says it.
+    ///
+    /// [[T-18537]]: the location is searched too, as Apple Calendar's own search does -- the capture
+    /// card and both event editors let the user type one, and "blue bottle" found nothing. It sits
+    /// after notes as body text, so a title hit still ranks first.
     static func searchFields(for event: EKEvent) -> [String] {
         [
             CadenceEventTitleSupport.displayTitle(event.title),
             event.notes ?? "",
+            event.location ?? "",
             event.calendar?.title ?? ""
         ]
     }
 
     /// **[[T-12803]]: the fields a matched event is RANKED on, on both platforms** -- the drawn
-    /// title, then `searchFields`' notes and calendar, then the row's own day-and-time line.
+    /// title, then `searchFields`' notes, location and calendar, then the row's own day-and-time line.
     ///
     /// iOS Search scored `[title, notes, calendar, day · time]` from a list hand-built in the view
     /// while Cmd+K re-scored the row on the two lines it draws, so an event `results` found through

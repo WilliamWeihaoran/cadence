@@ -21,6 +21,7 @@ struct CadenceCalendarEventSearchSupportTests {
     private func event(
         title: String,
         notes: String? = nil,
+        location: String? = nil,
         start: Date,
         durationMinutes: Int = 60,
         isAllDay: Bool = false
@@ -28,6 +29,7 @@ struct CadenceCalendarEventSearchSupportTests {
         let event = EKEvent(eventStore: store)
         event.title = title
         event.notes = notes
+        event.location = location
         event.isAllDay = isAllDay
         event.startDate = start
         event.endDate = start.addingTimeInterval(TimeInterval(durationMinutes * 60))
@@ -93,10 +95,11 @@ struct CadenceCalendarEventSearchSupportTests {
 
     /// Title first: `CadenceSearchMatcher` weights the first field as the title, so the order is
     /// part of the contract rather than an accident of how the array was written.
-    @Test func titleNotesAndCalendarNameAreAllSearchedInThatOrder() {
-        let event = event(title: "Standup", notes: "bring the roadmap", start: now.addingTimeInterval(3_600))
+    @Test func titleNotesLocationAndCalendarNameAreAllSearchedInThatOrder() {
+        let event = event(title: "Standup", notes: "bring the roadmap", location: "Room 4", start: now.addingTimeInterval(3_600))
 
-        #expect(CadenceCalendarEventSearchSupport.searchFields(for: event) == ["Standup", "bring the roadmap", ""])
+        #expect(CadenceCalendarEventSearchSupport.searchFields(for: event)
+            == ["Standup", "bring the roadmap", "Room 4", ""])
         #expect(CadenceCalendarEventSearchSupport.matches(query: "roadmap", event: event))
     }
 
@@ -106,18 +109,34 @@ struct CadenceCalendarEventSearchSupportTests {
         let event = event(title: "  ", notes: "bring the roadmap", start: now.addingTimeInterval(3_600))
 
         #expect(CadenceCalendarEventSearchSupport.searchFields(for: event)
-            == [CadenceEventTitleSupport.defaultDisplayTitle, "bring the roadmap", ""])
+            == [CadenceEventTitleSupport.defaultDisplayTitle, "bring the roadmap", "", ""])
         #expect(CadenceCalendarEventSearchSupport.matches(query: "untitled", event: event))
     }
 
+    /// [[T-18537]]: an event is found by its location alone, as Apple Calendar's search finds it --
+    /// the fixture's title, notes and calendar all miss the query, so only the location can match.
+    /// The second half is the non-vacuity check: a query the location does not hold finds nothing.
+    @Test func anEventIsFoundByItsLocationAlone() {
+        let coffee = event(title: "Coffee with Sam", notes: "catch up", location: "Blue Bottle",
+                           start: now.addingTimeInterval(3_600))
+
+        let found = CadenceCalendarEventSearchSupport.results(from: [coffee], query: "blue bottle", now: now)
+        #expect(found.map { $0.title ?? "" } == ["Coffee with Sam"])
+        #expect(CadenceCalendarEventSearchSupport.matches(query: "bottle", event: coffee))
+
+        #expect(CadenceCalendarEventSearchSupport.results(from: [coffee], query: "starbucks", now: now).isEmpty)
+        #expect(!CadenceCalendarEventSearchSupport.matches(query: "starbucks", event: coffee))
+    }
+
     /// [[T-12803]]: the one list both platforms RANK a matched event on -- the drawn title, the
-    /// gate's notes and calendar, then the day-and-time line the caller draws. iOS Search used to
+    /// gate's notes, location and calendar, then the day-and-time line the caller draws. iOS Search used to
     /// hand-build it in the view and Cmd+K ranked on the row's two lines instead.
     @Test func rankingFieldsAreTheDrawnTitleTheGatesFieldsAndTheDayTimeLine() {
-        let event = event(title: "Standup", notes: "bring the roadmap", start: now.addingTimeInterval(3_600))
+        let event = event(title: "Standup", notes: "bring the roadmap", location: "Room 4",
+                          start: now.addingTimeInterval(3_600))
 
         #expect(CadenceCalendarEventSearchSupport.rankingFields(for: event, dayTimeLine: "Sat, Mar 28 · All day")
-                == ["Standup", "bring the roadmap", "", "Sat, Mar 28 · All day"])
+                == ["Standup", "bring the roadmap", "Room 4", "", "Sat, Mar 28 · All day"])
     }
 
     // MARK: - The empty-query window
