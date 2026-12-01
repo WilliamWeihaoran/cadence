@@ -481,7 +481,9 @@ struct CadenceTaskInlinePanelSeriesScopeTests {
         // before it on every run from that date and the member was rightly excluded (T-20140).
         let successorDay = try #require(DateFormatters.date(from: successor.scheduledDate),
                                         "the successor was seeded no do date")
-        let laterDay = try #require(Calendar.current.date(byAdding: .day, value: 7, to: successorDay))
+        // The pinned calendar, not `Calendar.current`: the zone census forbids a day derived from
+        // the host's own zone (T-20200).
+        let laterDay = try #require(CadenceTestTimeZones.pinnedCalendar().date(byAdding: .day, value: 7, to: successorDay))
         later.scheduledDate = DateFormatters.dateKey(from: laterDay)
         #expect(CadenceTaskRecurrenceWorkflowSupport.recurrenceEditOffersScopeChoice(for: successor, allTasks: all + [later]))
 
