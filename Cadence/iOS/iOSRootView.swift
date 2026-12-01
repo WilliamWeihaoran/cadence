@@ -202,9 +202,13 @@ struct iOSRootView: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
+        // [[T-18278]]: the two buttons' actions, published to the iPadOS menu bar's Search and New
+        // Task items. The keys stay on the buttons above; see `iOSMenuBarCommands`.
+        .iOSMenuBarPublish(.search, perform: openSearch)
+        .iOSMenuBarPublish(.newTask, perform: openNewTask)
         // [[T-17173]]: Cmd+, opens Settings, the Mac's Cadence > Settings… key. See `iOSHardwareKeyCommand`.
         // Both shells, one route, as Cmd+K's `openSearch` does: the sidebar item, or More, pushed.
-        .iOSCommandKey(iOSHardwareKeyCommand.settingsTitle, key: iOSHardwareKeyCommand.settingsKey) {
+        .iOSCommandKey(.settings) {
             selection = CadenceFeatureDestination.settings.item
             apply(CadenceFeatureDestination.settings.compactRoute)
         }

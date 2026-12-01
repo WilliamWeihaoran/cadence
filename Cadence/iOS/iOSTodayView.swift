@@ -270,7 +270,7 @@ struct iOSTodayView: View {
         }
         // [[T-17173]]: Cmd+\, the Mac's View > Toggle Timeline, on the one iPad layout that shows a
         // timeline beside a page. The compact layout has no inspector pane, so no key.
-        .iOSCommandKey(iOSHardwareKeyCommand.toggleTimelineTitle, key: iOSHardwareKeyCommand.toggleTimelineKey) {
+        .iOSCommandKey(.toggleTimeline) {
             sidePanelRaw = sidePanel.togglingTimeline.rawValue
         }
     }

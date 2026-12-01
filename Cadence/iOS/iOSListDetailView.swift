@@ -361,18 +361,10 @@ struct iOSListDetailView: View {
         .cadenceScaledTypography()
         .background(Theme.bg.ignoresSafeArea())
         // [[T-18913]]: Cmd+Shift+[ / ] step the tab strip, as on the Mac's list page.
-        .iOSCommandKey(
-            iOSHardwareKeyCommand.previousListTabTitle,
-            key: iOSHardwareKeyCommand.previousListTabKey,
-            modifiers: iOSHardwareKeyCommand.listTabModifiers
-        ) {
+        .iOSCommandKey(.previousListTab) {
             stepPage(by: -1)
         }
-        .iOSCommandKey(
-            iOSHardwareKeyCommand.nextListTabTitle,
-            key: iOSHardwareKeyCommand.nextListTabKey,
-            modifiers: iOSHardwareKeyCommand.listTabModifiers
-        ) {
+        .iOSCommandKey(.nextListTab) {
             stepPage(by: 1)
         }
         // The By Date groups' day ([[T-13561]]), observed once for the page as the Mac's

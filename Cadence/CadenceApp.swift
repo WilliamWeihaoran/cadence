@@ -246,6 +246,10 @@ struct CadenceApp: App {
         // `.shared` manager injected once, so a second window drew the New Task panel, Cmd+K and
         // the delete confirmation twice — over one SwiftData store with two writers on it.
         .commands { macOSRootMenuCommands() }
+#else
+        // [[T-18278]]: the iPad's hardware keys, listed in the iPadOS menu bar. The keys stay bound
+        // by the surfaces that own their state; this names them. See `iOSMenuBarCommands`.
+        .commands { iOSMenuBarCommands() }
 #endif
     }
 }
