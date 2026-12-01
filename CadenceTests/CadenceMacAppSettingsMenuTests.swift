@@ -79,12 +79,18 @@ struct CadenceMacAppSettingsMenuTests {
         #expect(group.contains("KeyEquivalent(CadenceAppSettingsMenu.settingsShortcut), modifiers: .command"))
         #expect(CadenceSourceScan.matchCount(#"\.keyboardShortcut\("#, in: group) == 1)
 
-        var replacements = 0
+        // Once PER PLATFORM: the iPad scene's `iOSMenuBarCommands` ([[T-18278]]) replaces the same
+        // group behind `#if os(iOS)`, so the census counts `Cadence/iOS/` apart from the rest
+        // ([[T-20220]]). A second replacement on either side still fails.
+        var macReplacements = 0
+        var iOSReplacements = 0
         for path in try CadenceSourceScan.swiftFiles(under: "Cadence") {
             let source = try CadenceSourceScan.strippedSourceReader()(path)
-            replacements += CadenceSourceScan.matchCount(#"CommandGroup\(replacing: \.appSettings\)"#, in: source)
+            let count = CadenceSourceScan.matchCount(#"CommandGroup\(replacing: \.appSettings\)"#, in: source)
+            if path.hasPrefix("Cadence/iOS/") { iOSReplacements += count } else { macReplacements += count }
         }
-        #expect(replacements == 1)
+        #expect(macReplacements == 1)
+        #expect(iOSReplacements == 1)
     }
 
     /// The root is the one observer of the route, and hands it to the menu-command arm.
