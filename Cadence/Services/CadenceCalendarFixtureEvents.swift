@@ -416,7 +416,7 @@ enum CadenceCalendarFixtureEvents {
         case .calendarChipStates: return .calendarChipStates
         case .calendarSleep: return .calendarSleep
         case .calendarReadOnly: return .calendarReadOnly
-        case .todayGeometry, .todayRowCrush, .popoverAnchors, nil: return nil
+        case .todayGeometry, .todayRowCrush, .popoverAnchors, .searchTallSection, nil: return nil
         }
     }
 

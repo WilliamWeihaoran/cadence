@@ -69,6 +69,11 @@ enum CadenceUITestScenarioSeed {
         /// only — the stock seed is the task half. The events are
         /// `CadenceCalendarFixtureEvents.ReadOnlyFixture`.
         case calendarReadOnly = "calendar-read-only"
+        /// **The tall-search-section scenario** ([[T-18663]]). Twenty-four open, unscheduled tasks
+        /// whose titles all contain the letter `a`, so iOS Search for `a` fills a Tasks section well
+        /// past its cap and taller than the viewport: the store [[T-18659]]'s Down/Up highlight
+        /// scroll has to be watched in, and any other "taller than the list" claim. Tasks only.
+        case searchTallSection = "search-tall-section"
     }
 
     /// The alt text on the seeded picture, and the text of the paragraph under it. Both are read
@@ -234,6 +239,13 @@ enum CadenceUITestScenarioSeed {
         static let sleepTaskTitle = "Morning run"
         static let sleepTaskStartMinute = 6 * 60
         static let sleepTaskEstimateMinutes = 30
+
+        // MARK: - search-tall-section (T-18663)
+
+        /// Every one contains `a` ("task"), numbered so the order Search ranks them in is readable
+        /// off the screen. Twenty-four: more than twice any section cap, so the section must be
+        /// revealed past its cap and is taller than an iPad's list in either orientation.
+        static let searchTallTaskTitles = (1...24).map { String(format: "Search fixture task %02d", $0) }
     }
 
     /// The variable this enum is selected by, named once so the tests and the readers agree on the
@@ -278,6 +290,8 @@ enum CadenceUITestScenarioSeed {
             // Events only: what this scenario exists to show is an event's editor, and the stock
             // seed already gave the launch its lists.
             break
+        case .searchTallSection:
+            seedSearchTallSection(modelContext: modelContext)
         }
     }
 
@@ -630,6 +644,36 @@ enum CadenceUITestScenarioSeed {
             try modelContext.save()
         } catch {
             print("[CadenceUITestScenarioSeed] the calendar-sleep seed could not be saved: \(error)")
+        }
+    }
+
+    /// **The tall-search-section fixture** ([[T-18663]]): `Fixture.searchTallTaskTitles`, open and
+    /// unscheduled, in the stock seed's first area. No dates, so the scenario means the same thing
+    /// on any day; nothing on Today, so the only place they crowd is Search and the area's list.
+    ///
+    /// Internal rather than `private` for the reason `seedCalendarChipStates` gives.
+    @MainActor
+    static func seedSearchTallSection(modelContext: ModelContext) {
+        // Idempotent by the same test the stock seed and the other scenarios use.
+        let existingTasks = (try? modelContext.fetch(FetchDescriptor<AppTask>())) ?? []
+        guard existingTasks.isEmpty else { return }
+
+        let areas = (try? modelContext.fetch(FetchDescriptor<Area>())) ?? []
+        let host = areas.first { $0.name == "Alpha Area" } ?? areas.first
+
+        for (index, title) in Fixture.searchTallTaskTitles.enumerated() {
+            let task = AppTask(title: title)
+            task.order = index
+            task.area = host
+            task.context = host?.context
+            modelContext.insert(task)
+        }
+
+        // **Not `try?`**, for the reason the scenarios above state.
+        do {
+            try modelContext.save()
+        } catch {
+            print("[CadenceUITestScenarioSeed] the search-tall-section seed could not be saved: \(error)")
         }
     }
 

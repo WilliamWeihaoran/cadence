@@ -751,6 +751,30 @@ struct CadenceCalendarFixtureEventsTests {
         #expect(CadenceUITestScenarioSeed.scenario(in: [Self.scenario: "calendar-sleep"]) == .calendarSleep)
     }
 
+    // MARK: - The search-tall-section scenario (T-18663)
+
+    /// Twenty-plus open tasks every one of which iOS Search's own matcher answers `a` with, seeded
+    /// through the copy a launch runs and idempotent like every scenario. It is a task scenario, not
+    /// a calendar one, so it must never turn the fixture events on.
+    @MainActor
+    @Test func theSearchTallSectionSeedPlantsTwentyPlusOpenTasksMatchingA() throws {
+        let container = try CadenceTestStore.container()
+        let context = ModelContext(container)
+        CadenceUITestScenarioSeed.seedSearchTallSection(modelContext: context)
+        CadenceUITestScenarioSeed.seedSearchTallSection(modelContext: context)
+        let tasks = try context.fetch(FetchDescriptor<AppTask>())
+        #expect(tasks.count == CadenceUITestScenarioSeed.Fixture.searchTallTaskTitles.count)
+        #expect(tasks.count >= 20)
+        #expect(Set(tasks.map(\.title)).count == tasks.count, "titles must be distinct to be told apart on screen")
+        for task in tasks {
+            #expect(task.title.lowercased().contains("a"), "\(task.title) has no a in its title")
+            #expect(CadenceTaskSearchSupport.isSearchable(task, includingCompleted: false))
+            #expect(CadenceTaskSearchSupport.matchScore(query: "a", task: task) != nil)
+        }
+        #expect(CadenceUITestScenarioSeed.scenario(in: [Self.scenario: "search-tall-section"]) == .searchTallSection)
+        #expect(CadenceCalendarFixtureEvents.activeScenario(in: [Self.mode: "1", Self.scenario: "search-tall-section"]) == nil)
+    }
+
     // MARK: - T-4220: a fixture minute-of-day is wall-clock time on a transition day
 
     private static func newYork() throws -> Calendar {
