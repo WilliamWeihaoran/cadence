@@ -38,7 +38,7 @@ section. Read any item in full with `./scripts/ledger-view.sh head T-NNNN`.
 
 ---
 
-## A. Keys the simulator *tool* cannot send — but XCUITest can (corrected 2026-11-23, T-19756)
+## A. Keys the simulator *tool* cannot send — XCUITest sends most, but not bare Escape (corrected 2026-11-23, T-19756; 2026-12-12, T-19901)
 
 **Read this before you spend a minute on anything below.** This section used to say these were
 keys "an agent cannot send". That was wrong, and it parked four items here for weeks on a limit
@@ -51,18 +51,30 @@ six characters in the field. `xcrun simctl` has no key-injection subcommand, and
 own hardware keyboard belongs to the host Simulator app, which agents must not touch
 (measured on T-11051, recorded in `Cadence/iOS/AGENTS.md`). All of that is still true.
 
-**What is also true: `XCUIElement.typeKey(_:modifierFlags:)` exists on iOS and sends any chord,
-Escape included.** Six committed suites already send `XCUIKeyboardKey.escape`, and
+**What is also true: `XCUIElement.typeKey(_:modifierFlags:)` exists on iOS and sends Cmd+letter
+chords** — Cmd+N, Cmd+O, Cmd+comma, Cmd+backslash, Cmd+T, Cmd+Shift+[ / ] were all heard, and
 `CadenceIPadCommandKeySearchUITests` has driven Cmd+K on `Cadence-iPadPro11` since 2026-10-31
-(T-8801). It needs no one at the keyboard: every iOS suite gates on
+(T-8801). **It does NOT deliver a bare Escape that Cadence hears** (measured on the iOS 26.5 iPad
+simulator, T-19901, which corrects T-19756): `typeKey(.escape, modifierFlags: [])`, to the app or
+to the element bound to `.keyboardShortcut(.escape)`, left the drawer and every sheet tried open;
+`typeText("\u{1B}")` with no field focused fails the test; Ctrl+[ was not heard either.
+**`typeKey(".", modifierFlags: .command)` (Cmd+.) is the working substitute** — it closed the
+drawer, the `+` composer and four sheets. So an Escape sighting driven through XCUITest is a
+**Cmd+. sighting and must say so**; the hardware-Escape half stays yours. Two more limits on the
+same device: **Cmd+Return is not heard in the composer** in any of four forms (T-19902), and
+setting `XCUIDevice.shared.orientation` to landscape left the window portrait, so landscape-only
+clauses are not reachable this way.
+
+XCUITest needs no one at the keyboard: every iOS suite gates on
 `CadenceUITestEnvironment.requireAnUnlockedScreen()` alone, never on `requireInteractiveUITests()`,
 which exists for macOS tests that seize the owner's own pointer. A simulator test seizes nothing.
 Measured unattended on 2026-11-23: four tests executed on the iPad with no automation prompt
 raised and no pointer taken.
 
-**So the iPad items below are very likely ordinary agent work, not owner sightings** — T-11051,
-T-13282, T-12231's iPad half and T-10062's iPad half. None has been *driven* yet, so they stay
-listed; the next agent to take one writes a suite rather than asking you. Two honest caveats: a
+**So most of the iPad items below are very likely ordinary agent work, not owner sightings** —
+T-13282, T-12231's iPad half, and the **Cmd+.** half of T-11051 and of T-10062's iPad half. Their
+**hardware-Escape** half stays yours, because XCUITest cannot send it. None has been *driven* yet,
+so they stay listed; the next agent to take one writes a suite rather than asking you. Two honest caveats: a
 UI test per sighting costs far more than a tap-and-look, and these three surfaces carry almost no
 accessibility identifiers, so lookups go by label and type — the fragile shape that broke a suite
 in T-19755. The iPhone items, the EventKit and Reminders items and the OpenAI-key item are
